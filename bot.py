@@ -13,26 +13,32 @@ MIN_VOTO = 4.0
 MIN_RECENSIONI = 40
 MAX_POST_PER_RUN = 6
 MAX_CONTROLLI = 40
-RICERCHE_PER_RUN = 4
 
 SELLER_MIN_LIFETIME_PCT = 75
 SELLER_MIN_LIFETIME_COUNT = 20
 SELLER_MIN_PERIOD_PCT = 70
 SELLER_MIN_PERIOD_COUNT = 5
 
-QUERIES = [
-    "cuffie gaming", "monitor gaming", "mouse gaming", "tastiera meccanica",
-    "braccio per monitor", "webcam full hd", "microfono usb", "ssd nvme",
-    "scheda video", "smartphone", "controller gamepad", "console",
-    "auricolari bluetooth", "smartwatch", "router wifi 6", "tablet",
-    "sedia gaming", "tappetino mouse gaming", "hard disk esterno", "powerbank",
+QUERIES_ALTA = [
+    "scheda video", "ssd nvme", "processore cpu", "ram ddr4 ddr5", "scheda madre",
+    "alimentatore pc", "monitor gaming", "braccio per monitor",
+    "mouse gaming", "cuffie gaming", "tastiera meccanica",
 ]
+QUERIES_BASSA = [
+    "smartphone", "webcam full hd", "microfono usb", "controller gamepad",
+    "console", "auricolari bluetooth", "smartwatch", "router wifi 6",
+    "tablet", "powerbank", "hard disk esterno", "sedia gaming", "tappetino mouse gaming",
+]
+PER_RUN_ALTA = 3
+PER_RUN_BASSA = 1
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
     "Accept-Language": "it-IT,it;q=0.9",
 }
+
+ERRORI = []
 
 
 def get(url):
@@ -41,14 +47,20 @@ def get(url):
             req = urllib.request.Request(url, headers=HEADERS)
             with urllib.request.urlopen(req, timeout=25) as r:
                 return r.read().decode("utf-8", "ignore")
-        except Exception:
+        except urllib.error.HTTPError as e:
+            ERRORI.append("HTTP" + str(e.code))
+            time.sleep(2)
+        except Exception as e:
+            ERRORI.append(type(e).__name__)
             time.sleep(2)
     return ""
 
 
 def bloccata(h):
-    low = h.lower()
-    return (not h) or "captcha" in low or "api-services-support@amazon" in low
+    if not h:
+        return True
+    return ("validateCaptcha" in h or "Digita i caratteri" in h
+            or "Enter the characters you see" in h or "api-services-support@amazon" in h)
 
 
 def tg(method, **params):
@@ -293,8 +305,11 @@ def main():
         time.sleep(1)
 
     slot = (now.hour * 60 + now.minute) // 10
-    inizio = (slot * RICERCHE_PER_RUN) % len(QUERIES)
-    scelte = [QUERIES[(inizio + i) % len(QUERIES)] for i in range(RICERCHE_PER_RUN)]
+    ia = (slot * PER_RUN_ALTA) % len(QUERIES_ALTA)
+    ib = slot % len(QUERIES_BASSA)
+    scelte = [QUERIES_ALTA[(ia + i) % len(QUERIES_ALTA)] for i in range(PER_RUN_ALTA)]
+    scelte += [QUERIES_BASSA[ib]]
+
     candidate = []
     for q in scelte:
         url = "https://www.amazon.it/s?k=" + urllib.parse.quote_plus(q) + "&rh=p_8%3A10-&s=review-rank"
@@ -402,7 +417,7 @@ def main():
            + ", finite " + str(stat["finite"]) + ", pagine bloccate " + str(stat["bloccate"])
            + ", venditore sconosciuto " + str(stat["venditore_sconosciuto"])
            + ", venditore scartato " + str(stat["venditore_scartato"])
-           + ". Ricerche: " + ", ".join(scelte))
+           + ". Errori: " + (", ".join(ERRORI) or "nessuno") + ". Ricerche: " + ", ".join(scelte))
 
 
 main()
