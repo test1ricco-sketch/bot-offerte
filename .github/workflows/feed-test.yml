@@ -1,0 +1,53 @@
+name: Test feed
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Test feed
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python3 - <<'EOF'
+          import os, re, html, urllib.request, urllib.parse, urllib.error
+          token = os.environ["TELEGRAM_TOKEN"]
+          chat = os.environ["TELEGRAM_CHAT_ID"]
+          def send(text):
+              data = urllib.parse.urlencode({"chat_id": chat, "text": text[:4000]}).encode()
+              urllib.request.urlopen("https://api.telegram.org/bot" + token + "/sendMessage", data=data)
+          def titolo(item):
+              m = re.search(r"<title>(.*?)</title>", item, re.S)
+              if not m:
+                  return "(senza titolo)"
+              t = re.sub(r"<!\[CDATA\[|\]\]>", "", m.group(1))
+              return html.unescape(t).strip()[:90]
+          feeds = [
+              "https://www.tomshw.it/feed/",
+              "https://www.tomshw.it/offerte/feed/",
+              "https://www.punto-informatico.it/feed/inoreader/",
+              "https://www.punto-informatico.it/tag/offerte/feed/",
+              "https://www.telefonino.net/feed/inoreader/",
+          ]
+          righe = ["Test feed RSS:"]
+          for url in feeds:
+              try:
+                  req = urllib.request.Request(url, headers={"User-Agent": "OfferteBot/1.0 (lettore feed personale)"})
+                  r = urllib.request.urlopen(req, timeout=25)
+                  xml = r.read().decode("utf-8", "ignore")
+                  items = re.findall(r"<item>(.*?)</item>", xml, re.S)
+                  amz = [i for i in items if "amazon" in i.lower()]
+                  img = [i for i in items if "<enclosure" in i or "<media:content" in i or "<img" in i]
+                  righe.append("")
+                  righe.append(url.replace("https://www.", ""))
+                  righe.append("codice " + str(r.status) + ", articoli " + str(len(items)) + ", con Amazon " + str(len(amz)) + ", con immagine " + str(len(img)))
+                  for i in (amz or items)[:2]:
+                      righe.append("- " + titolo(i))
+              except urllib.error.HTTPError as e:
+                  righe.append("")
+                  righe.append(url.replace("https://www.", "") + ": errore " + str(e.code))
+              except Exception as e:
+                  righe.append("")
+                  righe.append(url.replace("https://www.", "") + ": errore " + type(e).__name__)
+          send("\n".join(righe))
+          EOF
